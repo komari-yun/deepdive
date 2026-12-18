@@ -5,8 +5,32 @@ model_list:
     litellm_params:
       model: anthropic/claude-opus-5-5
       api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: claude-sonnet-5-5
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: claude-haiku-5-5
+    litellm_params:
+      model: anthropic/claude-haiku-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+  # 3단계 K1: 업스트림(Anthropic) 키가 틀렸을 때 게이트웨이가 어떻게 하는지 본다.
+  - model_name: claude-badkey
+    litellm_params:
+      model: anthropic/claude-opus-5-5
+      api_key: sk-ant-invalid-poc-key # 일부러 틀린 값
+
+# 3단계에서 쓰는 별칭 `claude` 는 config 가 아니라 DB 에 둔다 (scripts/swap_model.py).
+# config 의 모델은 재시작해야 바뀌지만, DB 모델은 API 로 바로 바꿀 수 있다.
+router_settings:
+  fallbacks:
+    - claude: [claude-sonnet-5-5]
+    - claude-badkey: [claude-sonnet-5-5]
 
 general_settings:
   # 요청/응답 본문을 spend log에 남긴다. OpenCode가 실제로 보낸 요청을
   # UI(http://localhost:4000/ui)의 Logs 화면에서 확인하는 용도.
   store_prompts_in_spend_logs: true
+  # /model/new, /model/delete 로 추가한 모델을 DB 에 저장한다.
+  store_model_in_db: true
+  # 3단계 F1: 요청에 mock_testing_fallbacks 같은 값을 넣어 장애를 흉내 낸다. 운영에서는 끈다.
+  dangerously_allow_mock_testing_request_params: true

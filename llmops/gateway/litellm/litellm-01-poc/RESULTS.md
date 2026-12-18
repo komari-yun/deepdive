@@ -1,7 +1,7 @@
 # 결과
 
 - 날짜: 2026-12-18
-- LiteLLM `v1.114.0`, 모델 `claude-opus-5-5`
+- LiteLLM `v1.114.0`, 모델 `claude-opus-5-5` (3단계는 `claude-sonnet-5-5`, `claude-haiku-5-5` 도)
 - SDK: anthropic 2.22.0, openai 3.72.0
 
 ## 1단계: 게이트웨이 단독 테스트
@@ -40,7 +40,7 @@
 ### 아직 확인하지 않은 것
 
 - `reasoning_effort` 가 Anthropic 쪽에서 실제로 어떤 값이 되는지 (LiteLLM 디버그 로그로 확인 필요)
-- 에러 (잘못된 키, 없는 모델, rate limit) 가 클라이언트에 어떻게 보이는지
+- ~~에러 (잘못된 키, 없는 모델, rate limit) 가 클라이언트에 어떻게 보이는지~~ → 3단계에서 확인
 
 ## 2단계: OpenCode 연동
 
@@ -94,4 +94,82 @@ A 방식은 prompt cache 가 없어 비용이 4배 이상이고 thinking 을 다
 - A 방식에 게이트웨이 쪽 캐시 지점 넣기 (`cache_control_injection_points`)
 - thinking 이 많이 나오는 어려운 작업 (이번 시나리오에서는 thinking 이 거의 나오지 않았다)
 - 긴 세션에서 compaction
-- 에러, rate limit 이 OpenCode 화면에 어떻게 보이는지
+- rate limit 이 OpenCode 화면에 어떻게 보이는지 (틀린 키는 3단계에서 확인)
+
+## 3단계: 모델, 키 교체 (운영 주의점)
+
+LiteLLM 을 쓰는 이유 중 하나는 클라이언트 설정을 그대로 두고 게이트웨이 뒤의 모델과 키를 바꿀 수 있다는 것이다.
+이 단계는 그때 무엇이 깨지는지 본다. Claude 키 하나로 하므로 공급자 교체(Claude ↔ 다른 회사)와
+K2(다른 workspace 키로 교체)는 뺐다.
+
+- `uv run pytest ops_tests`: 13개 통과 (별칭 교체, fallback, 틀린 키, virtual key 교체)
+- `./opencode/swap_session.sh`: 6개 통과 (OpenCode 세션 도중 모델 교체, 틀린 키)
+- `./scripts/probe_config_edit.sh`: 실행 중 config.yaml 수정 문제 재현
+- `MODEL=claude-sonnet-5-5 uv run pytest -n 6` (Haiku 도): 1단계 테스트를 다른 모델로
+
+클라이언트는 별칭 `claude` 만 부르고, 별칭이 가리키는 모델은 `scripts/swap_model.py` 로 바꾼다.
+
+| # | 바꾼 것 | 결과 | 운영상 의미 |
+|---|---|---|---|
+| M1 | 대화 도중 Opus 5.5 → Sonnet 5.5 | 400 없이 이어짐. Opus 의 thinking 은 API 가 에러 없이 버림 (`input_transformations` 의 `model_binding_mismatch`). 대화 캐시는 처음부터 다시 씀 | 교체 직후 요청은 비싸고, 앞 턴의 추론이 이어지지 않는다 |
+| M2 | 다시 Opus 5.5 | Opus 캐시를 다시 읽음 (OpenCode 97%). 기록 속 thinking 도 버려지지 않음 | 캐시가 살아 있는 동안(기본 5분) 돌아오면 손실이 적다 |
+| M3 | 1단계 테스트를 다른 모델로 | Haiku 5.5: 26/26. Sonnet 5.5: 24/26 | Sonnet 은 1단계 계산 프롬프트에 thinking 을 내지 않았다 (직접 호출도 3/3 같음). LiteLLM 문제가 아니라 모델 동작 차이 |
+| M4 | 교체 방법 | DB 별칭 수정: 다음 요청부터 바뀜 (약 1초). 진행 중인 스트림은 원래 모델로 끝까지 옴. 실행 중 config.yaml 수정: 몇 초~30초 뒤 그 모델이 사라져 400 ('없는 모델'), 파일을 되돌려도 재시작 전까지 안 돌아옴 | 자주 바꿀 모델은 DB 로 둔다. config.yaml 은 고치면 바로 재시작한다 |
+| F1 | 장애 → fallback | 200, Sonnet 5.5 가 대신 답함. 429 는 같은 모델로 재시도. fallback 이 없는 모델은 500 | 아래 '어느 모델이 답했나' 참고 |
+| K1 | 업스트림(Anthropic) 키가 틀림 | fallback 이 있으면 200 (Sonnet 이 조용히 대신 답함, OpenCode 에서도 정상 답). fallback 을 끄면 401, 그 직후 약 5초는 429 `No deployments available ... cooldown` | 키 장애가 가려지거나 rate limit 처럼 보인다 |
+| K1 | 클라이언트(virtual) 키가 틀림 | 게이트웨이가 401 (`token_not_found_in_db`). OpenCode 는 `provider.auth` 에러를 내고 종료 코드 1 | 정상 |
+| K3 | virtual key 교체 | `/key/regenerate`(유예 기간 두고 교체)는 Enterprise 전용. 새 키 발급 → 클라이언트 교체 → 옛 키 삭제: 삭제 즉시 401 | 겹쳐 쓰는 기간을 직접 관리한다 |
+
+### 어느 모델이 답했나
+
+응답 본문만 보면 알 수 없다.
+
+| 경우 | 본문의 `model` | 실제 모델이 보이는 곳 |
+|---|---|---|
+| 별칭으로 요청 (A, B) | 별칭 `claude` | `x-litellm-model-name` 헤더, 요청 로그의 `model` |
+| fallback, 스트리밍 아님 | fallback 모델 이름 | 위와 같음 + `x-litellm-attempted-fallbacks` |
+| fallback, 스트리밍 (OpenCode) | `message_start` 에 별칭 그대로 | 헤더, 요청 로그 |
+
+### OpenCode 세션 도중 교체 (LiteLLM 요청 로그)
+
+| 시나리오 | 요청 | 캐시 읽음 | 실제 모델 |
+|---|---|---|---|
+| k1_upstream_key | 1 | 0% | claude-sonnet-5-5 (fallback) |
+| k1_client_key | 0 | - | (게이트웨이에서 거절) |
+| s2_read@opus | 2 | 49% | claude-opus-5-5 |
+| s3_fix@opus | 3 | 97% | claude-opus-5-5 |
+| s4_followup@sonnet | 1 | 39% | claude-sonnet-5-5 |
+| s5_recall@opus | 1 | 97% | claude-opus-5-5 |
+
+- 네 시나리오 모두 통과했다. Sonnet 으로 바꾼 뒤에도 앞 대화(고친 버그)를 기억했다. 대화 기록은 OpenCode 가
+  매번 다시 보내기 때문이다.
+- s4 의 39% 는 대화 캐시가 아니라, 같은 실행에서 k1 요청이 Sonnet 에 남긴 공통 앞부분(시스템 프롬프트 일부)이다.
+  대화 부분은 다시 썼다.
+- 이번 OpenCode 실행에서는 thinking 이 한 번도 나오지 않아 thinking 버림은 OpenCode 로는 못 봤다.
+  `ops_tests` 의 직접 테스트에서 확인했다.
+
+### 운영 체크리스트
+
+모델을 바꿀 때
+
+1. 클라이언트에는 별칭만 알려 주고, 별칭은 DB 모델로 둔다. 바꾸면 재시작 없이 다음 요청부터 적용된다.
+2. config.yaml 의 모델을 실행 중에 고치지 않는다. 고쳤다면 바로 재시작한다.
+3. 바꾸기 전에 새 모델로 `gateway_tests` 를 돌린다. 모델마다 thinking 을 내는 조건, 기본 effort, 받는 파라미터가 다르다.
+4. 교체 직후에는 캐시를 다시 쌓아 비용이 오르고, 새 모델이 못 읽는 thinking 은 버려진다. 한가한 시간에 바꾸고 미리 알린다.
+5. 실제 모델은 `x-litellm-model-name` 헤더와 요청 로그로 확인한다. 응답 본문의 `model` 은 믿지 않는다.
+
+키를 바꾸거나 키에 문제가 생길 때
+
+1. 업스트림 키 오류는 fallback 이 가린다. fallback 횟수에 알림을 건다. 이 버전에서 '401 은 fallback 하지 않음' 같은
+   오류별 설정은 찾지 못했다 (`disable_fallbacks` 는 요청이나 키 단위).
+2. 키 오류 직후 그 경로는 몇 초 동안 cooldown 이고 429 로 보인다. 게이트웨이의 429 는 메시지로 Anthropic 한도와 구분한다.
+3. 사용자 virtual key 는 새 키 발급 → 클라이언트 교체 → 옛 키 삭제 순서로 바꾼다. 삭제하면 바로 막힌다.
+4. 운영에서는 `dangerously_allow_mock_testing_request_params` 를 끈다.
+
+### 아직 확인하지 않은 것
+
+- K2: 다른 workspace 의 Anthropic 키로 바꿀 때 캐시 (문서상 workspace 끼리는 캐시를 나누지 않는다)
+- 공급자 교체 (Claude ↔ 다른 회사 모델)
+- 게이트웨이가 여러 대일 때 키 삭제와 모델 교체가 모든 인스턴스에 퍼지는 시간
+- thinking 이 많이 나오는 OpenCode 세션에서의 교체
+- 스트림 도중 업스트림 연결이 끊길 때 OpenCode 의 반응

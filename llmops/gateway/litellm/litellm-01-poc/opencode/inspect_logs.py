@@ -4,6 +4,7 @@ OpenCode 가 게이트웨이에 실제로 무엇을 보냈는지 확인하는 �
   - 요청 수, 스트리밍 여부, 실패 여부
   - 입력 토큰 중 prompt cache 에서 읽은 비율
   - 모델이 thinking 을 냈는지, 다음 요청에 그 thinking 을 돌려보냈는지
+  - 실제로 답한 모델 (별칭이나 fallback 뒤의 모델)
 
     uv run python opencode/inspect_logs.py opencode/runs/<시각>
 
@@ -14,6 +15,7 @@ import csv
 import json
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import httpx
@@ -99,8 +101,10 @@ def summarize(logs: list[dict]) -> dict:
         if log.get("status") != "success":
             error = (log.get("metadata") or {}).get("error_information") or {}
             failures.append(str(error.get("error_message") or error)[:200])
+    served = Counter(str(log.get("model") or "?").removeprefix("anthropic/") for log in logs)
     return {
         "requests": len(logs),
+        "served_models": dict(served),
         "streamed": sum(bool((log.get("proxy_server_request") or {}).get("stream")) for log in logs),
         "failures": failures,
         "prompt_tokens": prompt,
@@ -120,7 +124,7 @@ def main(run_dir: Path) -> None:
 
     report = {}
     print(f"{'방식/시나리오':38} {'요청':>4} {'스트림':>5} {'실패':>4} {'입력토큰':>9} {'캐시읽음':>7} "
-          f"{'응답thinking':>12} {'돌려보낸 thinking':>16}")
+          f"{'응답thinking':>12} {'돌려보낸 thinking':>16}  실제 모델")
     for window in windows:
         logs = [detail(row["request_id"]) for row in list_requests(window["start"], window["end"])]
         summary = summarize(logs)
@@ -130,7 +134,8 @@ def main(run_dir: Path) -> None:
         print(
             f"{key:38} {summary['requests']:>4} {summary['streamed']:>5} {len(summary['failures']):>4} "
             f"{summary['prompt_tokens']:>9} {ratio:>7} {summary['responses_with_thinking']:>12} "
-            f"{summary['assistant_turns_with_thinking']:>7}/{summary['assistant_turns_sent']:<8}"
+            f"{summary['assistant_turns_with_thinking']:>7}/{summary['assistant_turns_sent']:<8}  "
+            + " ".join(f"{model}×{count}" for model, count in summary["served_models"].items())
         )
         for failure in summary["failures"]:
             print(f"    실패: {failure}")
