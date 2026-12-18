@@ -1,10 +1,10 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "provider": {
+  "providers": {
     "litellm-openai": {
-      "npm": "@ai-sdk/openai-compatible",
       "name": "LiteLLM (A: OpenAI 호환)",
-      "options": {
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": {
         "baseURL": "http://localhost:4000/v1",
         "apiKey": "{env:LITELLM_API_KEY}"
       },
@@ -16,9 +16,9 @@
       }
     },
     "litellm-anthropic": {
-      "npm": "@ai-sdk/anthropic",
       "name": "LiteLLM (B: Anthropic 네이티브)",
-      "options": {
+      "package": "aisdk:@ai-sdk/anthropic",
+      "settings": {
         "baseURL": "http://localhost:4000/v1",
         "apiKey": "{env:LITELLM_API_KEY}"
       },
@@ -29,5 +29,10 @@
         }
       }
     }
+  },
+  "permission": {
+    "external_directory": "deny",
+    "webfetch": "deny",
+    "websearch": "deny"
   }
 }

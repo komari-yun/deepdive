@@ -25,7 +25,11 @@ litellm-01-poc/
 │   ├── openai_compat/     # A 방식 (openai SDK)
 │   └── anthropic_native/  # B 방식 (anthropic SDK)
 ├── opencode/              # 2단계: OpenCode 연동
-│   └── opencode.json      # A, B 두 provider
+│   ├── opencode.json      # A, B 두 provider (OpenCode 2.x 형식)
+│   ├── sample-repo/       # 테스트 1개가 실패하는 작은 프로젝트
+│   ├── scenarios.md       # 시나리오와 통과 기준
+│   ├── run.sh             # 시나리오 실행 + 통과 여부 확인
+│   └── inspect_logs.py    # LiteLLM 요청 로그 요약 (캐시, thinking 등)
 └── RESULTS.md
 ```
 
@@ -42,6 +46,16 @@ uv run pytest -n 6 --direct gateway_tests/anthropic_native   # B 를 Anthropic �
 ```
 
 실제 API 를 호출하므로 비용이 든다 (전체 한 번에 1달러 미만).
+
+OpenCode 연동 (OpenCode 2.x 필요: `brew install opencode`):
+
+```bash
+./opencode/run.sh                     # A, B 두 방식으로 시나리오 실행, 끝나면 로그 요약
+./opencode/run.sh litellm-anthropic   # 한 방식만
+```
+
+시나리오를 돌리는 동안 OpenCode 는 임시 폴더에서 파일 수정과 명령 실행을 자동 승인한다(`--auto`).
+작업 폴더 밖 접근과 웹 검색은 `opencode.json` 에서 막아 두었다.
 
 `--direct` 의 용도: 같은 테스트가 직접 호출에서는 통과하고 게이트웨이를 거치면 실패하면
 원인이 LiteLLM 이다.
