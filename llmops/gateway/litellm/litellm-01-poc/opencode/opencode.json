@@ -11,7 +11,17 @@
       "models": {
         "claude-opus-5-5": {
           "name": "Claude Opus 5.5 via LiteLLM (A)",
-          "limit": { "context": 1000000, "output": 128000 }
+          "limit": {
+            "context": 1000000,
+            "output": 128000
+          }
+        },
+        "agent": {
+          "name": "별칭 agent via LiteLLM (3단계: 제공자를 바꿔 가며 씀)",
+          "limit": {
+            "context": 1000000,
+            "output": 128000
+          }
         }
       }
     },
@@ -25,15 +35,31 @@
       "models": {
         "claude-opus-5-5": {
           "name": "Claude Opus 5.5 via LiteLLM (B)",
-          "limit": { "context": 1000000, "output": 128000 }
+          "limit": {
+            "context": 1000000,
+            "output": 128000
+          }
         },
         "claude": {
           "name": "별칭 claude via LiteLLM (B, 3단계: 뒤의 모델을 바꿔 가며 씀)",
-          "limit": { "context": 1000000, "output": 128000 }
+          "limit": {
+            "context": 1000000,
+            "output": 128000
+          }
         },
         "claude-badkey": {
           "name": "업스트림 키가 틀린 경로 (B, 3단계 K1)",
-          "limit": { "context": 1000000, "output": 128000 }
+          "limit": {
+            "context": 1000000,
+            "output": 128000
+          }
+        },
+        "agent": {
+          "name": "별칭 agent via LiteLLM (3단계: 제공자를 바꿔 가며 씀)",
+          "limit": {
+            "context": 1000000,
+            "output": 128000
+          }
         }
       }
     }

@@ -28,3 +28,17 @@ OpenCode 는 별칭 `claude` 만 부르고, 실제 모델은 `scripts/swap_model
 | s5_recall@opus | `claude` → **Opus 5.5** | 처음 나열한 함수와 고친 함수를 기억만으로 | 네 이름 모두 | 원래 모델로 복귀 (M2) |
 
 로그 요약의 '실제 모델' 열에서 시나리오마다 어느 모델이 답했는지 본다.
+
+## 3단계: 제공자 교체 (`provider_swap.sh`, B, A 두 방식)
+
+같은 OpenCode 세션에서 OpenCode 설정은 그대로 두고, 게이트웨이의 별칭 `agent` 가 가리키는 모델만
+Claude Opus 5.5 → Gemini → Claude Opus 5.5 로 바꾼다. Gemini 무료 사용량(요청 수 제한) 때문에
+Gemini 차례는 방식마다 요청 3번으로 짰고, 게이트웨이는 `agent` 실패를 다시 보내지 않는다.
+
+| # | `agent` → | 프롬프트 | 통과 기준 | 확인하는 것 |
+|---|---|---|---|---|
+| s2_read@claude | Claude | inventory.py 의 함수 이름 나열 | 세 함수 이름 | 새 세션 시작 |
+| s3_fix@claude | Claude | 실패 테스트 고치기 | 테스트 통과 | Claude 가 만든 tool 호출 기록 |
+| g1_recall@gemini | **Gemini** | 고친 버그를 기억만으로 | `total_value` | Claude 의 대화 기록(tool 호출 포함)을 Gemini 가 읽는지 |
+| g2_tool@gemini | Gemini | shell 로 grep 한 번 실행하고 결과 설명 | `apply_discount`, shell 사용 | Gemini 의 tool 호출과 그 결과를 이어 받는 루프 |
+| s4_back@claude | **Claude** | 마지막 명령과 처음 고친 함수를 기억만으로 | `grep`, `total_value` | Gemini 가 만든 기록을 Claude 가 읽는지 |

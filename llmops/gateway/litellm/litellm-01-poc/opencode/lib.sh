@@ -41,8 +41,11 @@ ask() {
   else
     args+=(--archived --title "litellm-poc $provider $name")
   fi
+  local runner=(opencode run "${args[@]}" "$prompt")
+  # ASK_TIMEOUT(초)이 있으면 그 시간이 지나면 멈춘다. OpenCode 가 실패를 계속 다시 보내는 것을 막는다.
+  [[ -z ${ASK_TIMEOUT:-} ]] || runner=(perl -e 'alarm shift; exec @ARGV' "$ASK_TIMEOUT" "${runner[@]}")
   start=$(utc_now)
-  (cd "$work" && opencode run "${args[@]}" "$prompt") >"$dir/$name.jsonl" 2>"$dir/$name.err" || code=$?
+  (cd "$work" && "${runner[@]}") >"$dir/$name.jsonl" 2>"$dir/$name.err" || code=$?
   printf '%s\t%s\t%s\t%s\n' "$provider" "$name" "$start" "$(utc_now)" >>"$OUT/windows.tsv"
   session=$(jq -r 'select(.sessionID) | .sessionID' "$dir/$name.jsonl" | head -n 1)
   ((code == 0)) || echo "  $name: opencode 종료 코드 $code (자세한 내용: $dir/$name.err)"

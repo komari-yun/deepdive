@@ -16,6 +16,8 @@ services:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?.env 에 설정하세요}
       LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?.env 에 설정하세요}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?.env 에 설정하세요}
+      # 3단계 제공자 교체용. 없어도 스택은 뜬다.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD:-litellm}@db:5432/litellm
     depends_on:
       db:

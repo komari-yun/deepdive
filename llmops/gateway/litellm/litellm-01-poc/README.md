@@ -6,7 +6,7 @@ LiteLLM 게이트웨이에 OpenCode 를 붙이기 전에, 게이트웨이가 스
 
 1. 게이트웨이 단독 테스트 (`gateway_tests/`)
 2. OpenCode 연동 (`opencode/run.sh`)
-3. 모델, 키 교체와 장애 전환 (`ops_tests/`, `opencode/swap_session.sh`, `scripts/`)
+3. 모델, 키, 제공자 교체와 장애 전환 (`ops_tests/`, `opencode/swap_session.sh`, `opencode/provider_swap.sh`, `scripts/`)
 
 OpenCode 와 LiteLLM 을 잇는 두 방식을 같은 시나리오로 비교한다.
 
@@ -39,6 +39,7 @@ litellm-01-poc/
 │   ├── scenarios.md       # 시나리오와 통과 기준
 │   ├── run.sh             # 2단계 시나리오 실행 + 통과 여부 확인
 │   ├── swap_session.sh    # 3단계: 세션 도중 모델 교체, 틀린 키
+│   ├── provider_swap.sh   # 3단계: 세션 도중 제공자 교체 (Claude ↔ Gemini)
 │   ├── lib.sh             # 두 스크립트가 같이 쓰는 함수
 │   └── inspect_logs.py    # LiteLLM 요청 로그 요약 (캐시, thinking, 실제 모델)
 └── RESULTS.md
@@ -47,6 +48,7 @@ litellm-01-poc/
 ## 실행
 
 `.env` 에 `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, `ANTHROPIC_API_KEY` 가 있어야 한다.
+제공자 교체(3단계)를 하려면 `GEMINI_API_KEY` 도 넣는다.
 
 ```bash
 ./scripts/bootstrap.sh     # 스택 기동, LITELLM_API_KEY 가 없으면 발급해서 .env 에 저장
@@ -74,8 +76,10 @@ OpenCode 연동 (OpenCode 2.x 필요: `brew install opencode`):
 uv run pytest ops_tests                     # 모델 교체, fallback, 틀린 키, 키 교체
 MODEL=claude-sonnet-5-5 uv run pytest -n 6  # 1단계 테스트를 다른 모델로 (M3)
 ./opencode/swap_session.sh                  # OpenCode 세션 도중 모델 교체
+./opencode/provider_swap.sh litellm-openai  # OpenCode 세션 도중 제공자 교체 (Gemini 요청 3번)
 ./scripts/probe_config_edit.sh              # config.yaml 을 실행 중에 고치면? (끝나면 재시작)
 uv run python scripts/swap_model.py claude-sonnet-5-5   # 별칭 claude 를 직접 바꾸기
+uv run python scripts/swap_model.py gemini/gemini-3.5-flash --alias agent   # 다른 제공자로
 ```
 
 `ops_tests` 는 `config.yaml` 의 `dangerously_allow_mock_testing_request_params` 가 켜져 있어야 한다

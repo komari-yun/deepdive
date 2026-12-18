@@ -19,12 +19,25 @@ model_list:
       model: anthropic/claude-opus-5-5
       api_key: sk-ant-invalid-poc-key # 일부러 틀린 값
 
-# 3단계에서 쓰는 별칭 `claude` 는 config 가 아니라 DB 에 둔다 (scripts/swap_model.py).
-# config 의 모델은 재시작해야 바뀌지만, DB 모델은 API 로 바로 바꿀 수 있다.
+# 3단계에서 쓰는 별칭 `claude`(Anthropic 안에서 교체)와 `agent`(제공자 교체)는 config 가 아니라
+# DB 에 둔다 (scripts/swap_model.py). config 의 모델은 재시작해야 바뀌지만, DB 모델은 API 로 바로 바꿀 수 있다.
 router_settings:
   fallbacks:
     - claude: [claude-sonnet-5-5]
     - claude-badkey: [claude-sonnet-5-5]
+  # `agent` 는 Gemini 무료 사용량(요청 수 제한)으로 시험하므로 실패해도 다시 보내지 않는다.
+  # fallback 도 두지 않아 실패가 그대로 보이게 한다.
+  model_group_retry_policy:
+    agent:
+      BadRequestErrorRetries: 0
+      AuthenticationErrorRetries: 0
+      TimeoutErrorRetries: 0
+      RateLimitErrorRetries: 0
+      ContentPolicyViolationErrorRetries: 0
+      InternalServerErrorRetries: 0
+      NotFoundErrorRetries: 0
+      ServiceUnavailableErrorRetries: 0
+      DefaultRetries: 0
 
 general_settings:
   # 요청/응답 본문을 spend log에 남긴다. OpenCode가 실제로 보낸 요청을

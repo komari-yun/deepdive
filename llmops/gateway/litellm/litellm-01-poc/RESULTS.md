@@ -1,7 +1,7 @@
 # 결과
 
 - 날짜: 2026-12-18
-- LiteLLM `v1.114.0`, 모델 `claude-opus-5-5` (3단계는 `claude-sonnet-5-5`, `claude-haiku-5-5` 도)
+- LiteLLM `v1.114.0`, 모델 `claude-opus-5-5` (3단계는 `claude-sonnet-5-5`, `claude-haiku-5-5`, Gemini 도)
 - SDK: anthropic 2.22.0, openai 3.72.0
 
 ## 1단계: 게이트웨이 단독 테스트
@@ -99,8 +99,8 @@ A 방식은 prompt cache 가 없어 비용이 4배 이상이고 thinking 을 다
 ## 3단계: 모델, 키 교체 (운영 주의점)
 
 LiteLLM 을 쓰는 이유 중 하나는 클라이언트 설정을 그대로 두고 게이트웨이 뒤의 모델과 키를 바꿀 수 있다는 것이다.
-이 단계는 그때 무엇이 깨지는지 본다. Claude 키 하나로 하므로 공급자 교체(Claude ↔ 다른 회사)와
-K2(다른 workspace 키로 교체)는 뺐다.
+이 단계는 그때 무엇이 깨지는지 본다. K2(다른 workspace 키로 교체)는 뺐다.
+제공자 교체(Claude ↔ Gemini)는 Gemini 무료 등급 키로 따로 시험했다 (아래 '제공자 교체').
 
 - `uv run pytest ops_tests`: 13개 통과 (별칭 교체, fallback, 틀린 키, virtual key 교체)
 - `./opencode/swap_session.sh`: 6개 통과 (OpenCode 세션 도중 모델 교체, 틀린 키)
@@ -169,7 +169,59 @@ K2(다른 workspace 키로 교체)는 뺐다.
 ### 아직 확인하지 않은 것
 
 - K2: 다른 workspace 의 Anthropic 키로 바꿀 때 캐시 (문서상 workspace 끼리는 캐시를 나누지 않는다)
-- 공급자 교체 (Claude ↔ 다른 회사 모델)
 - 게이트웨이가 여러 대일 때 키 삭제와 모델 교체가 모든 인스턴스에 퍼지는 시간
 - thinking 이 많이 나오는 OpenCode 세션에서의 교체
 - 스트림 도중 업스트림 연결이 끊길 때 OpenCode 의 반응
+
+### 제공자 교체 (Claude ↔ Gemini)
+
+같은 OpenCode 세션에서 OpenCode 설정은 그대로 두고, 게이트웨이 별칭 `agent` 가 가리키는 모델만
+Claude Opus 5.5 → Gemini → Claude Opus 5.5 로 바꿨다 (`./opencode/provider_swap.sh`).
+Gemini 는 무료 등급 키라 요청 수를 아끼려고 게이트웨이의 `agent` 재시도를 0 으로 두고, fallback 도 두지 않았다.
+
+**A 방식 (OpenAI 호환), `gemini-3.5-flash`**
+
+| 단계 | 모델 | 결과 |
+|---|---|---|
+| 파일 읽기, 실패 테스트 고치기 | Claude | 통과 |
+| 앞 작업을 기억만으로 답하기 | Gemini | 통과. Claude 의 대화 기록과 도구 호출을 읽음 |
+| 도구 호출 | Gemini | 통과. Gemini 가 shell 을 호출하고 OpenCode 가 실행함 |
+| 도구 결과를 받아 답하기 | Gemini | 미확인. Gemini 503 (과부하) |
+| 다시 Claude 로, 기억만으로 답하기 | Claude | 통과. Gemini 가 실행한 명령을 기억함 |
+
+- Gemini 가 도구를 부를 때 주는 thought signature 는 LiteLLM 이 tool call id 안에 넣는다
+  (`call_…__thought__<서명>`). OpenCode 는 `provider_specific_fields` 는 버리지만 id 는 그대로 돌려보내서
+  서명이 이어졌다. 실패한 요청도 서명을 담고 있었으므로 실패 원인은 형식이 아니라 과부하다.
+- Gemini 는 캐시 표시가 없어도 앞부분을 자동으로 캐시했다 (도구 호출 다음 요청에서 75%).
+  같은 A 방식에서 Claude 는 0% 였다.
+- `gemini-3.8-flash` 는 두 번 모두 503 (과부하) 이었다. 직접 보낸 요청은 첫 토큰까지 162초 걸렸다.
+
+**B 방식 (Anthropic 네이티브), `gemini-3.8-flash`**
+
+- OpenCode 가 실제로 보낸 B 요청(Claude 와의 대화 기록 13개, tool 호출과 결과, 도구 10개, 캐시 표시,
+  `max_tokens: 128000`)을 별칭만 Gemini 로 바꿔 직접 보내면 성공했다. Gemini 는 Claude 의 기록을 읽고 맞게 답했다.
+- OpenCode 세션에서는 Gemini 차례가 모두 429 로 실패했다:
+  `TotalCachedContentStorageTokensPerModelFreeTier limit exceeded ... limit=0, requested=7343`.
+  LiteLLM 은 Anthropic 의 `cache_control` 표시를 Gemini 의 명시적 캐시(`cachedContents`) 생성으로 바꾸는데,
+  무료 등급은 캐시 저장 한도가 0 이다. 직접 보낸 요청은 캐시할 부분이 최소 크기보다 작아 캐시를 만들지 않아서 성공한 것으로 보인다.
+  유료 등급에서는 실패하지 않는 대신, 요청하지 않은 캐시가 만들어져 저장 비용과 추가 호출이 생긴다.
+  이 버전에서 이 변환을 끄는 설정은 찾지 못했다.
+
+**함께 알게 된 것**
+
+- **별칭으로 부르면 OpenCode 가 모델별 옵션을 보내지 않는다.** `claude-opus-5-5` 로 부를 때는
+  `thinking: {type: "adaptive", block_binding: …}` 을 보냈지만, 별칭(`claude`, `agent`)으로 부를 때는 보내지 않았다.
+- **게이트웨이 재시도를 0 으로 둬도 OpenCode 가 429 를 10번 더(총 11번) 보낸다** (간격 4~12초).
+  그래서 `provider_swap.sh` 는 Gemini 차례 동안 게이트웨이 로그를 보다가 첫 실패에서 OpenCode 를 멈춘다.
+- Gemini 요청은 모두 28번이었고 성공은 3번이다 (B 방식 캐시 생성 429 22번, 과부하 503 3번).
+
+**운영 판단**
+
+- 제공자를 바꿔 가며 쓸 별칭은 A 방식으로 붙인다. B 방식은 Claude 전용 별칭에만 쓴다.
+- Claude 만 쓰면 B 방식이 캐시로 비용이 약 1/4 이므로, 두 용도를 다른 별칭으로 나누는 것이 낫다.
+- 제공자 과부하(503)는 fallback 이 없으면 그대로 실패하고, 있으면 가려진다. 다른 제공자로의 fallback 을 두고 그 횟수에 알림을 건다.
+
+**아직 확인하지 않은 것**
+
+- Gemini 가 도구 결과를 받아 답하는 요청 (실패한 요청이 요청 로그에 남아 있어 한 번 다시 보내면 된다)
+- 유료 등급에서 B 방식으로 Gemini 를 부를 때 만들어지는 캐시와 그 비용
