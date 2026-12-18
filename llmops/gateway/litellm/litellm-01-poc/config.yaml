@@ -1,0 +1,12 @@
+# 게이트웨이가 노출하는 모델. 클라이언트는 model_name 으로 부르고,
+# LiteLLM은 litellm_params.model 로 실제 Anthropic 모델을 호출한다.
+model_list:
+  - model_name: claude-opus-5-5
+    litellm_params:
+      model: anthropic/claude-opus-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+general_settings:
+  # 요청/응답 본문을 spend log에 남긴다. OpenCode가 실제로 보낸 요청을
+  # UI(http://localhost:4000/ui)의 Logs 화면에서 확인하는 용도.
+  store_prompts_in_spend_logs: true

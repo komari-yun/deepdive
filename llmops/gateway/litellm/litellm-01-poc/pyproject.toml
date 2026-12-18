@@ -1,0 +1,22 @@
+[project]
+name = "litellm-01-poc"
+version = "0.1.0"
+description = "LiteLLM 게이트웨이 호환성 PoC: 스트리밍, tool calling, 멀티턴"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic",
+    "httpx>=0.29.0",
+    "openai",
+    "pytest",
+    "pytest-xdist",
+    "python-dotenv",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["gateway_tests"]
+pythonpath = ["gateway_tests"]
+# openai_compat/ 와 anthropic_native/ 에 같은 파일 이름이 있어서 importlib 모드를 쓴다.
+addopts = "--import-mode=importlib -ra"
